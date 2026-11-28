@@ -12,11 +12,14 @@
   "prompts_dir": "prompts",
   "llm": {
     "provider": "openai_compatible",
-    "model": "gemini-4-hydrogen",
+    "model": "gemini-3.8-flash",
     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
     "temperature": 0.2,
     "max_tokens": 2000,
     "timeout": 120,
-    "retries": 2
+    "retries": 5,
+    "request_interval": 30,
+    "retry_base_delay": 15,
+    "retry_jitter": 0.2
   }
 }
