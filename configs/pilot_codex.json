@@ -1,0 +1,19 @@
+{
+  "functions": [
+    "normalize_whitespace",
+    "is_palindrome",
+    "clamp",
+    "discount",
+    "median",
+    "slugify",
+    "parse_int_list",
+    "safe_divide"
+  ],
+  "prompts_dir": "prompts",
+  "llm": {
+    "provider": "codex",
+    "model": "gpt-6.2-sol",
+    "reasoning_effort": "low",
+    "timeout": 180
+  }
+}

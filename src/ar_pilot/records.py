@@ -36,8 +36,8 @@ class RunRecord:
     condition: str  # v0 | control | D | DS
     stage: str
     model: str
-    temperature: float
-    max_tokens: int
+    temperature: float | None
+    max_tokens: int | None
     prompt_sha256: str | None
     source_sha256: str
     test_sha256: str

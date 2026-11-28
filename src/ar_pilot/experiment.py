@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import examples, prompting, records
 from .detector import analyze_source
-from .llm import LLMClient, LLMConfig, LLMResponse
+from .llm import GenerationProvider, LLMConfig, LLMResponse
 from .mutations import score_panel
 from .policies import revision_error
 from .runner import MutationResult, prepare_workdir, run_mutmut, run_pytest
@@ -41,7 +41,7 @@ def _findings(source: str) -> str:
 
 
 PROMPT_FILES = ("initial.txt", "generic_feedback.txt", "ar_feedback.txt")
-RETRYABLE_GENERATION = {"rate_limit", "daily_quota", "service_unavailable", "transport_error"}
+RETRYABLE_GENERATION = {"rate_limit", "daily_quota", "service_unavailable", "transport_error", "codex_timeout", "codex_process_error"}
 RETRYABLE_EVALUATION = {"error", "timeout"}
 
 
@@ -94,6 +94,7 @@ def _generation(function_id, pair_id, condition, v0_code, prompt, response, conf
         "failure_kind": response.failure_kind if response else None,
         "retry_at": response.retry_at if response else None,
         "request_id": response.request_id if response else None,
+        **({"provider_metadata": response.metadata} if response and response.metadata else {}),
         "generation_status": status, "error": error, "timestamp_utc": records.now_utc(),
     }
 
@@ -180,7 +181,7 @@ def _save_panel(out, function_id, pair, save):
 def run_function_pair(
     function_id: str,
     output_dir: Path,
-    llm: LLMClient,
+    llm: GenerationProvider,
     config: LLMConfig,
     prompts_dir: Path,
     run_mutations: bool = True,

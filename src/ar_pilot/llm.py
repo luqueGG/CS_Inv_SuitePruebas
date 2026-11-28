@@ -10,7 +10,7 @@ import time
 import uuid
 from dataclasses import dataclass, asdict, field, replace
 from threading import Lock
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 from dotenv import load_dotenv
@@ -24,18 +24,26 @@ class LLMConfig:
     model: str = "gpt-4o-mini"
     api_key: str | None = field(default=None, repr=False)
     base_url: str | None = None
-    temperature: float = 0.2
-    max_tokens: int = 2000
+    temperature: float | None = 0.2
+    max_tokens: int | None = 2000
     timeout: int = 120
     seed: int | None = None
     retries: int = 5
     request_interval: float = 30.0
     retry_base_delay: float = 15.0
     retry_jitter: float = 0.20
+    reasoning_effort: str | None = None
 
     def validate(self) -> None:
         if not isinstance(self.timeout, (int, float)) or not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("LLM timeout must be positive and finite")
+        if self.provider == "codex":
+            if not self.model or self.reasoning_effort not in {"minimal", "low", "medium", "high", "xhigh"}:
+                raise ValueError("Codex needs a model and reasoning_effort (minimal, low, medium, high or xhigh)")
+            if self.api_key or self.base_url or self.retries:
+                raise ValueError("Codex uses the existing ChatGPT login and checkpoint retries")
+            if any(value is not None for value in (self.temperature, self.max_tokens, self.seed)):
+                raise ValueError("Codex CLI does not expose temperature, max_tokens or seed")
         if type(self.retries) is not int or not 0 <= self.retries <= 5:
             raise ValueError("LLM retries must be an integer from 0 through 5")
         for name in ("request_interval", "retry_base_delay", "retry_jitter"):
@@ -64,12 +72,18 @@ class LLMConfig:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "LLMConfig":
-        cfg = cls.from_env()
+        if d.get("provider") == "codex":
+            if not d.get("model"):
+                raise ValueError("Specify the Codex model in the experiment config")
+            cfg = cls(provider="codex", temperature=None, max_tokens=None, retries=0,
+                      request_interval=0, reasoning_effort="low")
+        else:
+            cfg = cls.from_env()
         for k, v in d.items():
             if hasattr(cfg, k) and v is not None:
                 setattr(cfg, k, v)
         # allow api_key from env if missing
-        if not cfg.api_key:
+        if not cfg.api_key and cfg.provider != "codex":
             cfg.api_key = os.getenv("LLM_API_KEY")
         if cfg.seed == "":
             cfg.seed = None
@@ -89,6 +103,13 @@ class LLMResponse:
     http_status: int | None = None
     retry_at: str | None = None
     request_id: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+class GenerationProvider(Protocol):
+    def complete(self, prompt: str) -> LLMResponse: ...
+
+    def config_dict(self) -> dict[str, Any]: ...
 
 
 class LLMClient:
@@ -260,4 +281,5 @@ class LLMClient:
     def config_dict(self) -> dict[str, Any]:
         d = asdict(self.config)
         d.pop("api_key", None)
+        d.pop("reasoning_effort", None)
         return d

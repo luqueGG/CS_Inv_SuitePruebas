@@ -56,3 +56,39 @@ Usa el mismo directorio y las mismas opciones experimentales que en la ejecució
 La configuración de referencia usa una sola solicitud a la vez, 30 segundos de separación y hasta cinco reintentos en el cliente HTTP. Las esperas base son 15, 30, 60, 120 y 240 segundos. Cada espera efectiva es el máximo entre el intervalo configurado, la espera base con jitter de hasta 20 % y el mayor plazo que indique `Retry-After` o `RetryInfo`. Por eso, con un intervalo de 30 segundos, el primer reintento espera al menos 30 segundos. Una cuota diaria agotada pausa la corrida hasta la medianoche del Pacífico o hasta el plazo informado por Gemini si es posterior. Consulta los [límites oficiales de Gemini](https://ai.google.dev/gemini-api/docs/rate-limits).
 
 En `configs/pilot.json`, `request_interval`, `retries` (0 a 5), `retry_base_delay` y `retry_jitter` controlan el transporte. El modelo, los parámetros de generación, los prompts y las opciones de medición se comprueban al reanudar. Las pruebas de recuperación se ejecutan con mocks mediante `.venv/bin/python -m pytest`.
+
+## Proveedor experimental Codex
+
+Usa `configs/pilot_codex.json` con una instalación Linux que disponga de `codex`,
+`bubblewrap` y una sesión existente de ChatGPT almacenada por Codex en archivo.
+`codex login status` permite comprobar el tipo de sesión. La configuración admite
+`model`, `reasoning_effort` y `timeout`. El ejemplo usa `gpt-6.2-sol`, esfuerzo
+`low` y 180 segundos. En esta modalidad, los campos de temperatura, máximo de
+tokens y semilla quedan sin valor porque el CLI usa sus propios parámetros de
+generación. Se conservan los prompts de cada condición y los criterios de pytest,
+Assertion Roulette y mutación.
+
+Cada solicitud transmite su prompt por stdin a `codex exec --json` en una sesión
+nueva y efímera. El directorio de trabajo está vacío y montado en solo lectura.
+El entorno de generación oculta el repositorio, el resto de la carpeta personal
+y los resultados. Se deshabilitan herramientas de shell, conectores, búsquedas y
+aprobaciones. El aislamiento requiere espacios de nombres de usuario de Linux
+operativos. Un archivo temporal privado proporciona el acceso de la sesión
+existente. Su token de renovación queda fuera del archivo temporal.
+
+Ejecuta primero la comprobación mínima y verifica que devuelva `passed: true`.
+Usa un directorio distinto para el experimento completo.
+
+```bash
+.venv/bin/python -B -m ar_pilot.cli check-provider --config configs/pilot_codex.json --output artifacts/pilot_codex_smoke_run
+.venv/bin/python -B -m ar_pilot.cli run --config configs/pilot_codex.json --output artifacts/pilot_codex_run
+.venv/bin/python -B -m ar_pilot.cli run --config configs/pilot_codex.json --output artifacts/pilot_codex_run --resume
+```
+
+`codex_events/` y `codex_attempts.jsonl` registran eventos, errores, tiempos y uso
+de tokens cuando Codex lo informa. El manifiesto identifica el modelo solicitado.
+El campo de modelo informado se completa solo si aparece en los eventos.
+La reanudación conserva cada generación y medición validada y crea una sesión
+independiente para cada generación pendiente. Los directorios y checkpoints de
+Gemini corresponden a su propia configuración. Las pruebas de Codex usan mocks de
+`subprocess`.
