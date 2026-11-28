@@ -2,33 +2,179 @@
 
 from __future__ import annotations
 
-import hashlib
+import inspect
 import re
-import time
+import shutil
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any
 
 from . import examples, prompting, records
 from .detector import analyze_source
-from .llm import LLMClient, LLMConfig
-from .runner import prepare_workdir, run_pytest, run_mutmut
+from .llm import LLMClient, LLMConfig, LLMResponse
+from .mutations import score_panel
+from .policies import revision_error
+from .runner import MutationResult, prepare_workdir, run_mutmut, run_pytest
 
 CODE_BLOCK_RE = re.compile(r"```(?:python)?\s*\n(.*?)```", re.DOTALL)
+CONDITIONS = ("control", "D", "DS")
+RULES = {
+    "D": "In each flagged test, add messages to exactly all but one of its unlabeled assertions.",
+    "DS": "In each flagged test, add messages to every unlabeled assertion.",
+}
+AR_SCOPE = "Add messages only to the listed assertion lines within flagged tests."
 
 
 def extract_code(text: str) -> str:
-    m = CODE_BLOCK_RE.search(text)
-    if m:
-        return m.group(1).strip() + "\n"
-    # fallback: whole text
-    return text.strip() + "\n"
+    match = CODE_BLOCK_RE.search(text)
+    code = match.group(1) if match else text
+    return code.strip() + "\n"
 
 
-def source_of_function(name: str) -> str:
-    import inspect
-    return inspect.getsource(getattr(examples, name))
+def _findings(source: str) -> str:
+    lines = []
+    for test in analyze_source(source).tests:
+        if test.ar_candidate:
+            positions = ", ".join(str(assertion["line"]) for assertion in test.asserts if not assertion["has_msg"])
+            lines.append(f"- {test.name} (line {test.lineno}): unlabeled assertion lines {positions}")
+    return "\n".join(lines) or "- No tests flagged."
+
+
+PROMPT_FILES = ("initial.txt", "generic_feedback.txt", "ar_feedback.txt")
+RETRYABLE_GENERATION = {"rate_limit", "daily_quota", "service_unavailable", "transport_error"}
+RETRYABLE_EVALUATION = {"error", "timeout"}
+
+
+def stage_prompt(function_id: str, condition: str, v0_code: str, prompts_dir: Path) -> str:
+    values = {"function_name": function_id}
+    if condition == "v0":
+        template = "initial.txt"
+        values["source"] = inspect.getsource(examples.get_function(function_id))
+    elif condition == "control":
+        template = "generic_feedback.txt"
+        values["v0_code"] = v0_code
+    else:
+        template = "ar_feedback.txt"
+        values.update(v0_code=v0_code, condition=condition, findings=_findings(v0_code),
+                      rule=f"{RULES[condition]} {AR_SCOPE}")
+    return prompting.render(prompting.load_prompt(prompts_dir / template), **values)
+
+
+def _generation(function_id, pair_id, condition, v0_code, prompt, response, config):
+    stage = "v0" if condition == "v0" else f"v1_{condition}"
+    text = (response.text or "") if response else ""
+    code = extract_code(text) if text.strip() else ""
+    det = analyze_source(code) if code.strip() else None
+    status, error = "ok", None
+    if response is None:
+        status, error = "blocked_by_v0", "Initial suite unavailable"
+    elif response.error:
+        status, error = "provider_error", response.error
+    elif not code.strip():
+        status, error = "empty_response", "No code extracted"
+    elif det.status != "ok":
+        status, error = "parse_error", det.error
+    elif condition in RULES:
+        error = revision_error(v0_code, code, condition)
+        if error:
+            status = "policy_rejected"
+    return {
+        "id": f"{pair_id}_{stage}", "parent_id": None if condition == "v0" else f"{pair_id}_v0",
+        "function_id": function_id, "stage": stage, "condition": condition,
+        "model": config.model, "provider": config.provider,
+        "reported_model": (response.raw.get("modelVersion") or response.raw.get("model")) if response else None,
+        "temperature": config.temperature, "max_tokens": config.max_tokens,
+        "prompt_sha256": prompting.sha256_text(prompt) if prompt is not None else None,
+        "prompt": prompt, "raw_response": text, "extracted_code": code,
+        "test_sha256": prompting.sha256_text(code),
+        "prompt_tokens": response.prompt_tokens if response else None,
+        "completion_tokens": response.completion_tokens if response else None,
+        "elapsed_seconds": response.elapsed_seconds if response else None,
+        "http_status": response.http_status if response else None,
+        "failure_kind": response.failure_kind if response else None,
+        "retry_at": response.retry_at if response else None,
+        "request_id": response.request_id if response else None,
+        "generation_status": status, "error": error, "timestamp_utc": records.now_utc(),
+    }
+
+
+def _evaluate(out, pair_id, state, mutate, save):
+    gen = state["generation"]
+    run_id = gen["id"]
+    path = out / "tests_generated" / pair_id / gen["stage"]
+    code = gen["extracted_code"]
+    old = state.get("record")
+    if old is None:
+        path.mkdir(parents=True, exist_ok=True)
+        (path / f"test_{gen['stage']}.py").write_text(code, encoding="utf-8")
+        (path / "raw_response.txt").write_text(gen["raw_response"], encoding="utf-8")
+        status = gen["generation_status"]
+        rec = records.RunRecord(
+            run_id=run_id, pair_id=pair_id, function_id=gen["function_id"], condition=gen["condition"],
+            stage=gen["stage"], model=gen["model"], temperature=gen["temperature"], max_tokens=gen["max_tokens"],
+            prompt_sha256=gen["prompt_sha256"], source_sha256=prompting.sha256_file(examples.__file__),
+            test_sha256=gen["test_sha256"], generation_status=status, generation_error=gen["error"],
+            http_status=gen["http_status"], failure_kind=gen["failure_kind"],
+            detector_status=analyze_source(code).status if code.strip() else None,
+            elapsed_seconds=gen["elapsed_seconds"], artifact_dir=str(path),
+        )
+        if status != "ok":
+            rec.pytest_status, rec.mutation_status = "skipped", status
+        else:
+            det = analyze_source(code)
+            rec.ar_flagged_tests = det.ar_flagged_tests
+            rec.ar_unlabeled_asserts = det.ar_unlabeled_asserts
+            rec.ar_total_asserts = det.ar_total_asserts
+        state["record"] = asdict(rec)
+        save()
+    else:
+        rec = records.RunRecord(**old)
+
+    if rec.generation_status != "ok":
+        return
+    workdir = out / "exec" / run_id
+    if rec.pytest_status is None or rec.pytest_status in RETRYABLE_EVALUATION:
+        wd = prepare_workdir(workdir, Path(examples.__file__), code)
+        baseline = run_pytest(wd, "test_gen.py")
+        rec.artifact_dir = str(wd)
+        rec.pytest_status = baseline.status
+        rec.pytest_passed, rec.pytest_failed = baseline.passed, baseline.failed
+        rec.pytest_errors, rec.pytest_skipped = baseline.errors, baseline.skipped
+        rec.elapsed_seconds = (gen["elapsed_seconds"] or 0) + baseline.elapsed
+        rec.mutation_status = "skipped" if not mutate else ("pending" if baseline.status == "passed" else "baseline_failed")
+        log_dir = out / "pytest_logs"
+        log_dir.mkdir(exist_ok=True)
+        shutil.copyfile(wd / "pytest.log", log_dir / f"{run_id}.log")
+        state["record"] = asdict(rec)
+        save()
+
+    if mutate and rec.pytest_status == "passed" and rec.mutation_status in {None, "pending", *RETRYABLE_EVALUATION}:
+        mutation = run_mutmut(workdir, rec.function_id)
+        log_dir = out / "mutation_logs"
+        log_dir.mkdir(exist_ok=True)
+        shutil.copyfile(workdir / "mutmut.log", log_dir / f"{run_id}.log")
+        rec.mutation_status = mutation.status
+        state.update(record=asdict(rec), mutation=asdict(mutation))
+        save()
+
+
+def _save_panel(out, function_id, pair, save):
+    states = pair["stages"]
+    evaluated = [
+        (records.RunRecord(**state["record"]), MutationResult(**state["mutation"]))
+        for state in states.values() if "record" in state and "mutation" in state
+    ]
+    if not evaluated:
+        return
+    identities = score_panel(evaluated)
+    for rec, _ in evaluated:
+        states[rec.condition]["record"] = asdict(rec)
+    save()
+    records.write_json(out / "panels" / f"{pair['pair_id']}.json", {
+        "function_id": function_id, "source_sha256": evaluated[0][0].source_sha256,
+        "identities": identities,
+        "verdicts": {rec.condition: result.verdicts for rec, result in evaluated},
+    })
 
 
 def run_function_pair(
@@ -39,184 +185,44 @@ def run_function_pair(
     prompts_dir: Path,
     run_mutations: bool = True,
     stage_v0_mutations: bool = False,
+    *,
+    pair: dict | None = None,
+    save=lambda: None,
+    defer=lambda retry_at: None,
 ) -> list[records.RunRecord]:
-    """Run v0 + generic + ar_specific for one function. Returns list of RunRecords."""
+    """Generate or resume v0 and its independent revisions."""
     out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    pair_id = f"pair_{function_id}_{uuid.uuid4().hex[:8]}"
-    source = source_of_function(function_id)
-    source_sha = hashlib.sha256(source.encode()).hexdigest()
-    examples_path = Path(examples.__file__)
-
-    records_list: list[records.RunRecord] = []
-
-    # v0 generation
-    initial_template = prompting.load_prompt(prompts_dir / "initial.txt")
-    initial_prompt = prompting.render(initial_template, function_name=function_id, source=source)
-    t0 = time.time()
-    resp0 = llm.complete(initial_prompt)
-    elapsed0 = time.time() - t0 if resp0.elapsed_seconds else (time.time() - t0)
-    v0_code = extract_code(resp0.text) if resp0.text else ""
-    v0_sha = hashlib.sha256(v0_code.encode()).hexdigest()
-
-    # save v0 artifacts
-    gen_dir = out / "generations"
-    gen_dir.mkdir(parents=True, exist_ok=True)
-    (out / "tests_generated" / pair_id / "v0").mkdir(parents=True, exist_ok=True)
-    v0_dir = out / "tests_generated" / pair_id / "v0"
-    v0_dir.mkdir(parents=True, exist_ok=True)
-    (v0_dir / "test_v0.py").write_text(v0_code, encoding="utf-8")
-    (v0_dir / "raw_response.txt").write_text(resp0.text or "", encoding="utf-8")
-
-    # generations.jsonl entry
-    records.append_jsonl(out / "generations.jsonl", {
-        "id": f"{pair_id}_v0",
-        "parent_id": None,
-        "function_id": function_id,
-        "stage": "v0",
-        "model": config.model,
-        "provider": config.provider,
-        "temperature": config.temperature,
-        "max_tokens": config.max_tokens,
-        "prompt_sha256": prompting.sha256_text(initial_prompt),
-        "prompt": initial_prompt,
-        "raw_response": resp0.text,
-        "extracted_code": v0_code,
-        "test_sha256": v0_sha,
-        "prompt_tokens": resp0.prompt_tokens,
-        "completion_tokens": resp0.completion_tokens,
-        "elapsed_seconds": resp0.elapsed_seconds,
-        "error": resp0.error,
-        "timestamp_utc": records.now_utc(),
-    })
-
-    # detector on v0
-    det0 = analyze_source(v0_code, f"v0/{function_id}.py")
-
-    # helper to evaluate a version
-    def evaluate(version_label: str, condition: str, code: str, prompt_text: str, parent: str, prompt_tokens, completion_tokens, elapsed, raw_text, err):
-        nonlocal records_list
-        v_dir = out / "tests_generated" / pair_id / version_label
-        v_dir.mkdir(parents=True, exist_ok=True)
-        (v_dir / f"test_{version_label}.py").write_text(code, encoding="utf-8")
-        (v_dir / "raw_response.txt").write_text(raw_text or "", encoding="utf-8")
-        code_sha = hashlib.sha256(code.encode()).hexdigest()
-        det = analyze_source(code, f"{version_label}/{function_id}.py")
-        # generations entry
-        records.append_jsonl(out / "generations.jsonl", {
-            "id": f"{pair_id}_{version_label}",
-            "parent_id": parent,
-            "function_id": function_id,
-            "stage": version_label,
-            "condition": condition,
-            "model": config.model,
-            "provider": config.provider,
-            "temperature": config.temperature,
-            "max_tokens": config.max_tokens,
-            "prompt_sha256": prompting.sha256_text(prompt_text),
-            "prompt": prompt_text,
-            "raw_response": raw_text,
-            "extracted_code": code,
-            "test_sha256": code_sha,
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "elapsed_seconds": elapsed,
-            "error": err,
-            "timestamp_utc": records.now_utc(),
-        })
-        # pytest + mutmut
-        run_id = f"{pair_id}_{version_label}"
-        exec_dir = out / "exec" / run_id
-        exec_dir.mkdir(parents=True, exist_ok=True)
-        wd = prepare_workdir(exec_dir, examples_path, code)
-        pytest_res = run_pytest(wd, "test_gen.py", timeout=120, log_path=wd / "pytest.log")
-
-        mut_status = None
-        mut_killed = mut_survived = mut_other = None
-        mut_score = None
-        mut_log = ""
-        if run_mutations and pytest_res.status == "passed":
-            mr = run_mutmut(wd, timeout=300, log_path=wd / "mutmut.log")
-            mut_status = mr.status
-            mut_killed = mr.killed
-            mut_survived = mr.survived
-            mut_other = mr.other
-            mut_score = mr.score
-            mut_log = mr.log
-        elif run_mutations:
-            mut_status = "baseline_failed"
-        else:
-            mut_status = "skipped"
-
-        # save logs paths
-        (out / "pytest_logs").mkdir(parents=True, exist_ok=True)
-        (out / "mutation_logs").mkdir(parents=True, exist_ok=True)
-        if (wd / "pytest.log").exists():
-            shutil_copy(wd / "pytest.log", out / "pytest_logs" / f"{run_id}.log")
-        if (wd / "mutmut.log").exists():
-            shutil_copy(wd / "mutmut.log", out / "mutation_logs" / f"{run_id}.log")
-
-        rec = records.RunRecord(
-            run_id=run_id,
-            pair_id=pair_id,
-            function_id=function_id,
-            condition=condition,
-            stage=version_label,
-            model=config.model,
-            temperature=config.temperature,
-            max_tokens=config.max_tokens,
-            prompt_sha256=prompting.sha256_text(prompt_text),
-            source_sha256=source_sha,
-            test_sha256=code_sha,
-            pytest_status=pytest_res.status,
-            pytest_passed=pytest_res.passed,
-            pytest_failed=pytest_res.failed,
-            pytest_errors=pytest_res.errors,
-            ar_flagged_tests=det.ar_flagged_tests,
-            ar_unlabeled_asserts=det.ar_unlabeled_asserts,
-            ar_total_asserts=det.ar_total_asserts,
-            mutants_killed=mut_killed,
-            mutants_survived=mut_survived,
-            mutants_other=mut_other,
-            mutation_score=mut_score,
-            mutation_status=mut_status,
-            elapsed_seconds=pytest_res.elapsed + (resp0.elapsed_seconds or 0),
-            artifact_dir=str(wd),
+    standalone = pair is None
+    if standalone:
+        pair = {"pair_id": f"pair_{function_id}_{uuid.uuid4().hex[:8]}", "stages": {}}
+    stages = pair["stages"]
+    v0_code, v0_ready = "", False
+    for condition in ("v0", *CONDITIONS):
+        state = stages.setdefault(condition, {})
+        previous = state.get("generation")
+        can_generate = condition == "v0" or v0_ready
+        needs_generation = previous is None or (
+            can_generate and (previous.get("failure_kind") in RETRYABLE_GENERATION
+                              or previous["generation_status"] == "blocked_by_v0")
         )
-        records_list.append(rec)
-        return rec
-
-    import shutil as _shutil
-    def shutil_copy(a, b):
-        _shutil.copyfile(a, b)
-
-    # v0 evaluation (optional mutations)
-    if stage_v0_mutations:
-        evaluate("v0", "v0", v0_code, initial_prompt, None, resp0.prompt_tokens, resp0.completion_tokens, resp0.elapsed_seconds, resp0.text, resp0.error)
-
-    # detector findings text for AR feedback
-    findings_lines = []
-    for t in det0.tests:
-        if t.ar_candidate:
-            lines = ", ".join(str(a["line"]) for a in t.asserts if not a["has_msg"])
-            findings_lines.append(f"- {t.name} (line {t.lineno}): {t.unlabeled_asserts} unlabeled asserts out of {t.total_asserts}; unlabeled lines: {lines}")
-    if not findings_lines:
-        findings_lines.append("- No tests flagged by heuristic (0 unlabeled asserts pairs).")
-    findings_text = "\n".join(findings_lines)
-
-    # generic revision
-    gen_template = prompting.load_prompt(prompts_dir / "generic_feedback.txt")
-    gen_prompt = prompting.render(gen_template, function_name=function_id, v0_code=v0_code)
-    t = time.time()
-    resp_gen = llm.complete(gen_prompt)
-    gen_code = extract_code(resp_gen.text) if resp_gen.text else ""
-    evaluate("v1_generic", "generic", gen_code, gen_prompt, f"{pair_id}_v0", resp_gen.prompt_tokens, resp_gen.completion_tokens, resp_gen.elapsed_seconds, resp_gen.text, resp_gen.error)
-
-    # ar-specific revision
-    ar_template = prompting.load_prompt(prompts_dir / "ar_feedback.txt")
-    ar_prompt = prompting.render(ar_template, function_name=function_id, v0_code=v0_code, findings=findings_text)
-    resp_ar = llm.complete(ar_prompt)
-    ar_code = extract_code(resp_ar.text) if resp_ar.text else ""
-    evaluate("v1_ar_specific", "ar_specific", ar_code, ar_prompt, f"{pair_id}_v0", resp_ar.prompt_tokens, resp_ar.completion_tokens, resp_ar.elapsed_seconds, resp_ar.text, resp_ar.error)
-
-    return records_list
+        if needs_generation:
+            prompt = stage_prompt(function_id, condition, v0_code, prompts_dir) if can_generate else None
+            response = llm.complete(prompt) if prompt is not None else None
+            gen = _generation(function_id, pair["pair_id"], condition, v0_code, prompt, response, config)
+            if previous is not None:
+                records.append_jsonl(out / "generation_history.jsonl", previous)
+            state.clear()
+            state["generation"] = gen
+            if gen["retry_at"]:
+                defer(gen["retry_at"])
+            save()
+            if standalone:
+                records.append_jsonl(out / "generations.jsonl", gen)
+        gen = state["generation"]
+        _evaluate(out, pair["pair_id"], state, run_mutations and (condition != "v0" or stage_v0_mutations), save)
+        _save_panel(out, function_id, pair, save)
+        if needs_generation and gen["retry_at"] and not standalone:
+            break
+        if condition == "v0":
+            v0_code, v0_ready = gen["extracted_code"], gen["generation_status"] == "ok"
+    return [records.RunRecord(**state["record"]) for state in stages.values() if "record" in state]

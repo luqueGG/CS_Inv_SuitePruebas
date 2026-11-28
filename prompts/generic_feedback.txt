@@ -13,4 +13,4 @@ Generic guidance:
 - Preserve coverage and behavior; do not change what is being tested.
 - Keep tests valid pytest.
 
-Return only one fenced code block ```python ... ``` containing the revised tests. Do not mention Assertion Roulette or assertion messages specifically.
+Return only one fenced code block ```python ... ``` containing the revised tests.

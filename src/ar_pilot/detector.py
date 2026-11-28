@@ -44,26 +44,6 @@ def _collect_test_functions(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFu
     """Collect test functions including methods inside Test* classes, excluding nested defs attribution."""
     result: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
 
-    class Visitor(ast.NodeVisitor):
-        def visit_ClassDef(self, node: ast.ClassDef):
-            if node.name.startswith("Test"):
-                for item in node.body:
-                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and _is_test_func(item):
-                        result.append(item)
-            # Do not recurse into classes for nested? We still want top-level.
-            self.generic_visit(node)
-
-        def visit_FunctionDef(self, node: ast.FunctionDef):
-            if _is_test_func(node):
-                # only top-level (parent module) — but visitor visits all; filter by checking parent? 
-                # We'll collect and dedupe by id later; here collect all top-level via Module handling.
-                pass
-            self.generic_visit(node)
-
-        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):
-            self.generic_visit(node)
-
-    # Simpler: walk module body for top-level functions and Test* classes.
     if isinstance(tree, ast.Module):
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _is_test_func(node):
@@ -75,38 +55,22 @@ def _collect_test_functions(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFu
     return result
 
 
-def _count_asserts(func: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[int, int, list[AssertInfo]]:
-    """Count ast.Assert in the function body, excluding nested function definitions."""
-    total = 0
-    unlabeled = 0
-    infos: list[AssertInfo] = []
+def _test_asserts(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.Assert]:
+    """Collect assertions in a test body without entering nested functions."""
+    assertions: list[ast.Assert] = []
 
-    class Counter(ast.NodeVisitor):
-        def visit_FunctionDef(self, node):
-            # skip nested functions
-            if node is not func:
-                return
-            # We handle manually below; this visitor not used for recursion into nested
-            pass
-
-    # Walk but stop at nested function defs
-    def walk(node, in_nested=False):
-        nonlocal total, unlabeled
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) and node is not func:
-            # skip entire nested function
+    def walk(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             return
         if isinstance(node, ast.Assert):
-            total += 1
-            has_msg = node.msg is not None
-            if not has_msg:
-                unlabeled += 1
-            infos.append(AssertInfo(line=node.lineno, has_msg=has_msg))
+            assertions.append(node)
             return
         for child in ast.iter_child_nodes(node):
             walk(child)
 
-    walk(func)
-    return total, unlabeled, infos
+    for statement in func.body:
+        walk(statement)
+    return assertions
 
 
 def analyze_source(source: str, path: str = "<string>") -> FileReport:
@@ -124,7 +88,9 @@ def analyze_source(source: str, path: str = "<string>") -> FileReport:
         )
     tests: list[TestFunctionReport] = []
     for func in _collect_test_functions(tree):
-        total, unlabeled, infos = _count_asserts(func)
+        infos = [AssertInfo(line=node.lineno, has_msg=node.msg is not None) for node in _test_asserts(func)]
+        total = len(infos)
+        unlabeled = sum(not info.has_msg for info in infos)
         tests.append(TestFunctionReport(
             name=func.name,
             lineno=func.lineno,

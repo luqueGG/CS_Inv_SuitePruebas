@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 
@@ -11,11 +12,7 @@ def load_prompt(path: str | Path) -> str:
 
 
 def render(template: str, **kwargs) -> str:
-    # Simple {key} substitution without touching braces in code.
-    out = template
-    for k, v in kwargs.items():
-        out = out.replace("{" + k + "}", str(v))
-    return out
+    return re.sub(r"\{(\w+)\}", lambda match: str(kwargs.get(match[1], match[0])), template)
 
 
 def sha256_text(text: str) -> str:

@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "mutmut>=3.0"]
+dev = ["pytest>=8", "mutmut==3.8.1"]
 
 [project.scripts]
 ar-pilot = "ar_pilot.cli:main"

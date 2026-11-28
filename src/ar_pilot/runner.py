@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
+import os
+import re
 import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 
 @dataclass
@@ -25,57 +25,56 @@ class PytestResult:
 
 @dataclass
 class MutationResult:
-    status: str  # ok | baseline_failed | no_mutants | error | timeout
-    killed: int | None
-    survived: int | None
-    other: int | None
-    score: float | None
-    log: str
-    raw_stats: dict[str, Any]
+    status: str
+    verdicts: dict[str, str]
 
 
 def _run(cmd: list[str], cwd: Path, timeout: int, log_path: Path) -> tuple[int | None, str, float]:
     import time
     start = time.time()
     try:
-        proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout, shell=False)
+        env = {name: value for name, value in os.environ.items() if not name.startswith("LLM_")}
+        proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=timeout)
         out = (proc.stdout or "") + "\n" + (proc.stderr or "")
         log_path.write_text(out, encoding="utf-8")
         return proc.returncode, out, time.time() - start
     except subprocess.TimeoutExpired as e:
-        out = (e.stdout or "") + "\n" + (e.stderr or "") + "\nTIMEOUT"
+        out = f"{_timeout_text(e.stdout)}\n{_timeout_text(e.stderr)}\nTIMEOUT"
         log_path.write_text(out, encoding="utf-8")
         return None, out, time.time() - start
+
+
+def _timeout_text(output: bytes | str | None) -> str:
+    if isinstance(output, bytes):
+        return output.decode(errors="replace")
+    return output or ""
 
 
 def run_pytest(workdir: Path, test_file: str, timeout: int = 120, log_path: Path | None = None) -> PytestResult:
     workdir.mkdir(parents=True, exist_ok=True)
     if log_path is None:
         log_path = workdir / "pytest.log"
-    cmd = [sys.executable, "-m", "pytest", "-q", "--no-header", test_file]
+    cmd = [sys.executable, "-m", "pytest", "-q", "--no-header"]
+    if (workdir / "pyproject.toml").is_file():
+        cmd.extend(["-c", "pyproject.toml"])
+    cmd.append(test_file)
     rc, out, elapsed = _run(cmd, workdir, timeout, log_path)
     if rc is None:
         return PytestResult("timeout", None, 0, 0, 0, 0, out, elapsed)
-    # parse counts from pytest short summary
-    passed = failed = errors = skipped = 0
-    for line in out.splitlines():
-        low = line.lower()
-        # lines like "3 passed, 1 failed in 0.1s"
-        if " passed" in low or " failed" in low or " error" in low:
-            # attempt parse tokens
-            import re
-            for m in re.finditer(r"(\d+)\s+(passed|failed|error|errors|skipped)", low):
-                n = int(m.group(1)); kind = m.group(2)
-                if kind == "passed":
-                    passed = n
-                elif kind == "failed":
-                    failed = n
-                elif kind.startswith("error"):
-                    errors = n
-                elif kind == "skipped":
-                    skipped = n
+    counts = {}
+    for line in reversed(out.splitlines()):
+        if re.search(r" in [0-9.]+s(?: =+)?$", line):
+            counts = {
+                kind: int(count)
+                for count, kind in re.findall(r"(\d+)\s+(passed|failed|errors?|skipped)\b", line)
+            }
+            break
+    passed = counts.get("passed", 0)
+    failed = counts.get("failed", 0)
+    errors = counts.get("error", counts.get("errors", 0))
+    skipped = counts.get("skipped", 0)
     if rc == 0:
-        status = "passed"
+        status = "passed" if passed else "no_passed_tests"
     elif rc == 1:
         status = "failed"
     elif rc == 2:
@@ -99,6 +98,7 @@ def prepare_workdir(dest: Path, source_path: Path, test_code: str, test_filename
     # mutmut config
     cfg = """[tool.mutmut]
 source_paths = ["examples.py"]
+mutate_only_covered_lines = false
 pytest_add_cli_args = ["-q"]
 pytest_add_cli_args_test_selection = ["%s"]
 """ % test_filename
@@ -106,44 +106,27 @@ pytest_add_cli_args_test_selection = ["%s"]
     return dest
 
 
-def run_mutmut(workdir: Path, timeout: int = 300, log_path: Path | None = None) -> MutationResult:
-    workdir.mkdir(parents=True, exist_ok=True)
-    if log_path is None:
-        log_path = workdir / "mutmut.log"
-    # clean mutants dir
+def run_mutmut(workdir: Path, function_id: str, timeout: int = 300) -> MutationResult:
     mutants = workdir / "mutants"
     if mutants.exists():
-        shutil.rmtree(mutants, ignore_errors=True)
-    # remove cache
-    for c in workdir.glob(".mutmut-cache*"):
-        if c.is_dir():
-            shutil.rmtree(c, ignore_errors=True)
-        else:
-            c.unlink(missing_ok=True)
-    cmd = [sys.executable, "-m", "mutmut", "run"]
-    rc, out, elapsed = _run(cmd, workdir, timeout, log_path)
+        shutil.rmtree(mutants)
+    prefix = f"examples.x_{function_id}__mutmut_"
+    cmd = [sys.executable, "-m", "mutmut"]
+    rc, output, _ = _run(
+        [*cmd, "run", "--max-children", "2", f"{prefix}*"], workdir, timeout, workdir / "mutmut.log"
+    )
     if rc is None:
-        return MutationResult("timeout", None, None, None, None, out, {})
-    # export cicd stats
-    _run([sys.executable, "-m", "mutmut", "export-cicd-stats"], workdir, timeout, log_path)
-    stats_path = mutants / "mutmut-cicd-stats.json"
-    raw = {}
-    if stats_path.exists():
-        try:
-            raw = json.loads(stats_path.read_text())
-        except Exception:
-            raw = {}
-    if rc != 0 and not raw:
-        # maybe baseline failed
-        if "failed" in out.lower() or "error" in out.lower():
-            return MutationResult("error", None, None, None, None, out, raw)
-    killed = raw.get("killed")
-    survived = raw.get("survived")
-    other = (raw.get("timeout", 0) + raw.get("suspicious", 0) + raw.get("skipped", 0) + raw.get("no_tests", 0) + raw.get("segfault", 0))
-    score = None
-    if killed is not None and survived is not None and (killed + survived) > 0:
-        score = round(killed / (killed + survived) * 100, 2)
-    status = "ok"
-    if killed is None and survived is None:
-        status = "error"
-    return MutationResult(status, killed, survived, other, score, out, raw)
+        return MutationResult("timeout", {})
+    if rc != 0:
+        status = "no_mutants" if "Filtered for specific mutants, but nothing matches" in output else "error"
+        return MutationResult(status, {})
+
+    rc, output, _ = _run([*cmd, "results", "--all", "true"], workdir, timeout, workdir / "mutmut-results.log")
+    if rc != 0:
+        return MutationResult("timeout" if rc is None else "error", {})
+    verdicts = {}
+    for line in output.splitlines():
+        name, sep, verdict = line.strip().partition(": ")
+        if sep and name.startswith(prefix):
+            verdicts[name] = verdict
+    return MutationResult("ok" if verdicts else "no_mutants", verdicts)

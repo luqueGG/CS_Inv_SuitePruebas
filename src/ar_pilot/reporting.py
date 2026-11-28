@@ -40,19 +40,23 @@ def generate(output_dir: str | Path) -> list[Path]:
         f"- Provider: {manifest.get('provider', 'n/a')}\n"
         f"- Functions: {', '.join(manifest.get('functions', [])) or 'n/a'}\n"
         f"- Pairs: {manifest.get('pairs', 'n/a')}\n"
+        f"- Condition evaluations completed: {manifest.get('completed_conditions', 'n/a')}"
+        f"/{manifest.get('expected_conditions', 'n/a')}\n"
         f"- Generated at (UTC): {manifest.get('generated_at_utc', 'n/a')}\n\n"
         "## Contents\n"
         "- `runs.csv`: one row per evaluated version.\n"
         "- `generations.jsonl`: prompts/responses/hashes per version.\n"
         "- `manifest.json`: run configuration and provenance.\n"
-        "- `tests_generated/`: generated test files (immutable by convention).\n"
+        "- `tests_generated/`: extracted suites and raw responses.\n"
+        "- `panels/`: mutant identifiers and verdicts by function and condition.\n"
         "- `pytest_logs/`, `mutation_logs/`: raw tool output.\n\n"
         "## Reproduce\n"
         f"- Re-run: `python -m ar_pilot.cli run --config configs/pilot.json --output {out}`\n"
         "- Tests: `python -m pytest -q`\n\n"
         "## Interpretation\n"
-        "Descriptive only. `mutation_score = killed/(killed+survived)*100` when baseline passes and denominator>0; "
-        "otherwise `null` with `mutation_status`. No causal/statistical claims.\n",
+        "`ms_panel = 100 * killed / (killed + survived)` when baseline pytest passes and the same "
+        "nonempty panel is fully classified. A mutant without covering tests survives. "
+        "A missing score has a corresponding `mutation_status`.\n",
         encoding="utf-8",
     )
     created.append(readme)
@@ -60,7 +64,7 @@ def generate(output_dir: str | Path) -> list[Path]:
     # summary.md (proposal 1)
     n_funcs = len({r.get("function_id") for r in runs}) if runs else 0
     n_rows = len(runs)
-    scores = [r.get("mutation_score") for r in runs if r.get("mutation_score") not in (None, "", "None")]
+    scores = [score for r in runs if (score := r.get("ms_panel", r.get("mutation_score"))) not in (None, "", "None")]
     avg_score = (sum(float(x) for x in scores) / len(scores)) if scores else None
     summary = out / "summary.md"
     summary.write_text(
@@ -82,7 +86,7 @@ def generate(output_dir: str | Path) -> list[Path]:
     # comparison.md (proposal 4)
     comparison = out / "comparison.md"
     comparison.write_text(
-        "# Comparison (v0 vs generic vs ar_specific)\n\n" + _comparison_table(runs) + "\n",
+        "# Comparison by function and condition\n\n" + _comparison_table(runs) + "\n",
         encoding="utf-8",
     )
     created.append(comparison)
@@ -119,30 +123,39 @@ def _condition_table(runs: list[dict[str, str]]) -> str:
 
 
 def _comparison_table(runs: list[dict[str, str]]) -> str:
-    lines = [
-        "| function | condition | stage | AR flagged | unlabeled | total asserts | pytest | killed | survived | score | mutation status |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+    fields = [
+        ("Function", "function_id"), ("Condition", "condition"), ("AR flagged", "ar_flagged_tests"),
+        ("Unlabeled", "ar_unlabeled_asserts"), ("Asserts", "ar_total_asserts"),
+        ("Generation", "generation_status"), ("Pytest", "pytest_status"),
+        ("K", "mutants_killed"), ("S", "mutants_survived"), ("M", "panel_size"),
+        ("MS_panel (%)", "ms_panel"), ("Mutation status", "mutation_status"),
     ]
-    for r in runs:
-        lines.append(
-            f"| {r.get('function_id','')} | {r.get('condition','')} | {r.get('stage','')} | "
-            f"{r.get('ar_flagged_tests','')} | {r.get('ar_unlabeled_asserts','')} | {r.get('ar_total_asserts','')} | "
-            f"{r.get('pytest_status','')} | {r.get('mutants_killed','')} | {r.get('mutants_survived','')} | "
-            f"{r.get('mutation_score','')} | {r.get('mutation_status','')} |"
-        )
+    if runs and "ms_panel" not in runs[0]:
+        fields[-2] = ("Mutation score (%)", "mutation_score")
+
+    def row(values):
+        return "| " + " | ".join(values) + " |"
+
+    lines = [row(label for label, _ in fields), row("---" for _ in fields)]
+    lines.extend(row(run.get(key) or "—" for _, key in fields) for run in runs)
     return "\n".join(lines) + "\n"
 
 
 def _notes(runs: list[dict[str, str]], manifest: dict[str, Any]) -> str:
     lines: list[str] = []
     lines.append(f"- Mode: {manifest.get('mode', 'unknown')}; real_or_synthetic: {manifest.get('real_or_synthetic', 'unknown')}.")
+    failures = [r for r in runs if r.get("generation_error")]
+    if failures:
+        lines.append("- Generation or policy errors:")
+        for r in failures:
+            lines.append(f"  - {r.get('run_id')}: {r['generation_error']}")
     # mutation non-ok
     nonok = [r for r in runs if r.get("mutation_status") not in ("ok", "", None)]
     if nonok:
         lines.append("- Mutations not scored (status != ok):")
         for r in nonok:
             lines.append(f"  - {r.get('run_id')}: {r.get('mutation_status')}")
-    else:
+    elif runs:
         lines.append("- All evaluated versions with passing baseline have mutation scores.")
     # baseline failures
     bf = [r for r in runs if r.get("pytest_status") != "passed"]
