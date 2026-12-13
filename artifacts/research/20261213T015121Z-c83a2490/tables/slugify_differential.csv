@@ -1,0 +1,2 @@
+row_id,run_id,experiment_id,corpus_id,source_commit,evidence_path,evidence_sha256,function,condition,status,mutant_id,alphabet,denominator,differences,max_length,expected_panel_size,counterexamples
+slugify_differential:0001,20261213T015121Z-c83a2490,E3,codex-6d4908408adb1eeb,31c643d1db565ddba15292eba0a65ef09b9a16ae,raw/E3/slugify-7e6ce86efeb26945-differential/001/process.json,65b1900ed9e7078d8d73c5c9a68fff7224334bd3b8fb69b8058239132a10088e,slugify,,passed,slugify-7e6ce86efeb26945,aAzX0-é中 !,11111,0,4,11111,[]

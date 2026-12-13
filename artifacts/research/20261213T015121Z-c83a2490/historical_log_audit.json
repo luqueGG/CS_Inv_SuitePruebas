@@ -1,0 +1,20 @@
+{
+  "control": {
+    "killed": 93,
+    "survived": 5,
+    "panel_size": 98,
+    "logs_verified": 8
+  },
+  "D": {
+    "killed": 93,
+    "survived": 5,
+    "panel_size": 98,
+    "logs_verified": 8
+  },
+  "DS": {
+    "killed": 93,
+    "survived": 5,
+    "panel_size": 98,
+    "logs_verified": 8
+  }
+}

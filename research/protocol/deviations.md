@@ -1,0 +1,7 @@
+# Registro de ejecución y desviaciones
+
+- El suplemento posterior con los paneles exactos E1–E5 no apareció junto a los DOCX. El ZIP local sí contiene el corpus histórico Codex, con registros adicionales fuera del ZIP. Los paneles posteriores se definieron como nuevas campañas.
+- Primer arranque 20261213T014714Z-881d7e04 detenido antes de pytest. La compilación de CPython 3.12.12 no expone os.memfd_create. Se sustituyó el descriptor memfd por un archivo temporal anónimo con el mismo filtro BPF.
+- Corrida de verificación 20261213T014727Z-97a8ccf4 terminó E0–E5. La auditoría detectó que el extractor de prompts aceptaba solo el encabezado D/DS y que el clasificador E1 omitía mensajes de aserciones anteriores visibles en auto y detalles de introspección tras where. E3 intentaba identificar la variante strip por una ortografía única, mientras el motor produce XX-XX. La siguiente corrida corrige esos tres instrumentos, preserva las entradas E1/E4 y regenera el panel E2 con los mismos operadores. Las dos corridas se guardan por separado.
+- El aislamiento usa Bubblewrap, filtro seccomp que impide abrir sockets, espacio PID independiente y rutas de entrada de solo lectura. El contenedor Docker del avance no estaba disponible en el sandbox. El entorno conserva las tres versiones exactas de herramientas solicitadas.
+- Se preexcluyeron propuestas no-op del panel ejecutado porque su fuente es idéntica al baseline. La fracción bruta conserva ambas propuestas en el denominador. El avance indica que las ejecutó antes de excluirlas.

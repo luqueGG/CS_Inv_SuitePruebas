@@ -1,0 +1,5 @@
+row_id,run_id,experiment_id,corpus_id,source_commit,evidence_path,evidence_sha256,function,condition,status,alert,multiple_lines,numerator,denominator,unit
+detector_cross:0001,20261213T015121Z-c83a2490,E4,codex-6d4908408adb1eeb,31c643d1db565ddba15292eba0a65ef09b9a16ae,raw/E4/traced/001/process.json,d5fe44ad3a4e2f30530a232475efbaed9237abc38bc48f6ff9681ff4acc43f87,,,failed,false,false,3,13,case
+detector_cross:0002,20261213T015121Z-c83a2490,E4,codex-6d4908408adb1eeb,31c643d1db565ddba15292eba0a65ef09b9a16ae,raw/E4/traced/001/process.json,d5fe44ad3a4e2f30530a232475efbaed9237abc38bc48f6ff9681ff4acc43f87,,,failed,false,true,5,13,case
+detector_cross:0003,20261213T015121Z-c83a2490,E4,codex-6d4908408adb1eeb,31c643d1db565ddba15292eba0a65ef09b9a16ae,raw/E4/traced/001/process.json,d5fe44ad3a4e2f30530a232475efbaed9237abc38bc48f6ff9681ff4acc43f87,,,failed,true,false,4,13,case
+detector_cross:0004,20261213T015121Z-c83a2490,E4,codex-6d4908408adb1eeb,31c643d1db565ddba15292eba0a65ef09b9a16ae,raw/E4/traced/001/process.json,d5fe44ad3a4e2f30530a232475efbaed9237abc38bc48f6ff9681ff4acc43f87,,,failed,true,true,1,13,case
