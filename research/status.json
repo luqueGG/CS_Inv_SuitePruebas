@@ -1,0 +1,51 @@
+{
+  "run_id": "20261213T015121Z-c83a2490",
+  "phases": {
+    "E0": {
+      "status": "partial",
+      "evidence": "provenance.json",
+      "cause": "Corpus ejecutado y verificado; falta identificación del modelo efectivo y la versión histórica de cliente"
+    },
+    "E1": {
+      "status": "complete",
+      "evidence": "tables/visibility_summary.csv",
+      "limitation": "Escenarios y contrastes versionados nuevos; definiciones exactas del avance ausentes"
+    },
+    "E2": {
+      "status": "complete",
+      "evidence": "tables/mutation_verdicts.csv",
+      "limitation": "Reconstrucción independiente del panel, con 2 no-op preexcluidos"
+    },
+    "E3": {
+      "status": "complete",
+      "evidence": "tables/survivors.csv",
+      "limitation": "Panel diferencial finito nuevo y oráculo de texto fuera del contrato"
+    },
+    "E4": {
+      "status": "complete",
+      "evidence": "tables/detector_cases.csv",
+      "limitation": "Ejemplos sintéticos nuevos y alcance por línea"
+    },
+    "E5": {
+      "status": "partial",
+      "evidence": "tables/external_runtime_summary.csv",
+      "cause": "Se ejecutaron tres proyectos con muestras nuevas; faltan commit y selección de módulos del suplemento anterior"
+    }
+  },
+  "checks": {
+    "workspace_inventory_files_unchanged": 1612,
+    "project_pytest_passed": 66,
+    "pinned_pytest_passed": 16,
+    "process_counts": {
+      "E0": 32,
+      "E1": 102,
+      "E1b": 21,
+      "E2": 392,
+      "E3": 16,
+      "E4": 2,
+      "E5": 11,
+      "E5x": 6,
+      "check": 1
+    }
+  }
+}

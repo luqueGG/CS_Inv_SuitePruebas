@@ -2,6 +2,41 @@
 
 Genera pruebas pytest para ocho funciones Python y compara tres revisiones de una misma suite inicial por función. El detector AST mide Assertion Roulette y mutmut evalúa el panel de mutantes de la función correspondiente.
 
+## Replicar la campaña o probar una suite propia
+
+- **Auditar los resultados desde un clon limpio.** Consigue el archivo de evidencia de la corrida, verifica su SHA-256 y reconstruye las tablas en una carpeta temporal. El procedimiento funciona sin credenciales ni llamadas a un modelo.
+- **Volver a ejecutar E0–E5.** Prepara el entorno fijado y consigue la carpeta histórica de entrada. Empieza con E0 para comprobar el aislamiento y los baselines antes de lanzar el panel completo.
+
+### Crear una suite con una función del piloto
+
+Desde la raíz del repositorio, instala el proyecto con los comandos de la sección siguiente. Crea la suite en un directorio nuevo para conservar tus pruebas y resultados anteriores. Este ejemplo usa código escrito a mano y la función `safe_divide` del piloto.
+
+```bash
+suite_dir="$(mktemp -d)"
+cat > "$suite_dir/test_safe_divide.py" <<'PY'
+import pytest
+
+from ar_pilot.examples import safe_divide
+
+
+@pytest.mark.parametrize(("a", "b", "expected"), [(10, 2, 5.0), (10, 1, 10.0)])
+def test_safe_divide_returns_float_quotient(a, b, expected):
+    result = safe_divide(a, b)
+    assert isinstance(result, float)
+    assert result == expected
+
+
+def test_safe_divide_rejects_zero_denominator():
+    with pytest.raises(ZeroDivisionError):
+        safe_divide(1, 0)
+PY
+
+.venv/bin/python -m pytest -c /dev/null -p no:cacheprovider -q "$suite_dir/test_safe_divide.py"
+.venv/bin/python -m ar_pilot.cli detect --json "$suite_dir/test_safe_divide.py" > "$suite_dir/ar.json"
+```
+
+El ejemplo debe aprobar tres casos pytest y marcar una de las dos definiciones AST. Para repetirlo con tu propia función, cambia el import, define sus entradas y oráculos y conserva una copia de la implementación junto a las pruebas. Para comparar D y DS, guarda una copia por condición y modifica solo los mensajes de la prueba marcada: añade uno en D y dos en DS. Ejecuta pytest y el detector sobre cada copia por separado. Conserva cada versión, su reporte y su hash. Para código generado por un agente o procedente de terceros, usa la [ejecución aislada](research/README.md#ejecutar-una-suite-propia-en-aislamiento).
+
 ## Instalación y ejecución
 
 Ejecuta estos comandos desde esta carpeta con Python 3.11 o superior.
@@ -39,6 +74,8 @@ El demo histórico de `artifacts/demo/` es sintético y usa las dos condiciones 
 ```bash
 .venv/bin/python -m ar_pilot.cli replay --fixture artifacts/demo/generations.jsonl --output artifacts/replay_run
 ```
+
+`replay` prepara una copia de los artefactos del demo. Para ejecutar las mediciones de investigación usa `python -m research` con la entrada descrita en la guía de reproducción.
 
 ## Recuperar una ejecución
 

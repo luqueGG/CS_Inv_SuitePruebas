@@ -1,0 +1,15 @@
+# Protocolo de la campaña
+
+Versión 1. Unidades descriptivas: función y condición, definición AST, caso pytest, escenario pareado, propuesta mutante y programa modificado. Los casos parametrizados comparten suite. Orden de condiciones: v0, control, D, DS.
+
+E0 verifica hashes registro/suite/origen y compara el bloque v0 de cada prompt carácter a carácter. El detector conserva el umbral de dos asserts propios sin mensaje. D y DS requieren igualdad de AST de módulo completo tras revertir exclusivamente inserciones autorizadas. Para Control se expanden parámetros literales, se omiten identificadores de presentación, se sustituyen constantes locales y se normalizan nombres de variables de resultados preservando asignaciones, orden y AST de oráculos. Solo se emparejan firmas 1:1 preservando tipo y cero con signo.
+
+E1 y E4 usan los paneles concretos versionados junto al ejecutor. E1 modifica únicamente una implementación copiada por escenario. El alcance se observa por línea y el resultado en la fase call de pytest. Los modos auto y short son procesos separados. Emisión requiere prefijo de excepción AssertionError y coincidencia de texto. Solo código requiere una línea de fuente que contenga el mensaje antes del resumen corto. Los campos explícitos se evalúan sobre fragmentos conservados y comparaciones del mismo escenario. E1b edita solo msg. Las referencias describen tipo o igualdad/approx según el predicado. Los controles incorrectos especifican tipo, valor, comparación o entrada incompatibles. Redundancia se evalúa campo a campo frente a v0 auto.
+
+E2 genera todas las propuestas activas de mutmut 3.3.1 en las ocho funciones, sin filtrar cobertura. Se congela el panel antes de cualquier veredicto E2. Se conservan propuestas de fuente idéntica como no-op y se excluyen del denominador efectivo. Duplicados exactos posteriores y Python inválido se excluyen por separado. Un fallo funcional atribuible en call con baseline válido elimina al mutante. Resultado oficial requiere todos los veredictos evaluables. El bruto incorpora los no-op. Cada proceso dispone de 15 s sin reintentos primarios.
+
+E3 conserva los veredictos E2. Extensiones acumulativas de safe_divide v0: test contractual (10, 1) y test de texto exacto para (1, 0). Cobertura de líneas de if, raise, return y aristas explícitas de if, mediante sys.settrace. Slugify usa longitudes 0 a 4, alfabeto aAzX0-é中 seguido de espacio y signo de exclamación. La comparación diferencial no generaliza fuera del conjunto finito evaluado.
+
+E4 compara casos con y sin trazador. Alcance incluye líneas propias y de helpers, identificadas por función y línea. Las repeticiones se cuentan por evento de línea.
+
+E5 selecciona Boltons 25.0.0, FastAPI 0.115.12 y Cookiecutter 2.6.0 en ausencia de commits del suplemento. Analiza cinco módulos Boltons y ejecuta test_iterutils.py completo. Selecciona las primeras dos definiciones candidatas de first con propiedades distintas y apunta a su segunda aserción. La prueba anterior debe alcanzarse y aprobar. Reemplazos de módulos estáticos con 404 documentados en origin.json. FastAPI y Cookiecutter tienen análisis estático de tres módulos por proyecto.

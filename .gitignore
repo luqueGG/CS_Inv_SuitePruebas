@@ -16,3 +16,17 @@ artifacts/*_run/
 # keep demo artifacts
 !artifacts/demo/
 instrucciones.md
+
+# Preserve research tables and metadata. Raw evidence is archived locally by run ID.
+artifacts/research/*/
+!artifacts/research/20261213T015121Z-c83a2490/
+artifacts/research/20261213T015121Z-c83a2490/*
+!artifacts/research/20261213T015121Z-c83a2490/METRICS.md
+!artifacts/research/20261213T015121Z-c83a2490/summary.json
+!artifacts/research/20261213T015121Z-c83a2490/claim_audit.csv
+!artifacts/research/20261213T015121Z-c83a2490/checksums.sha256
+!artifacts/research/20261213T015121Z-c83a2490/manifest.json
+!artifacts/research/20261213T015121Z-c83a2490/provenance.json
+!artifacts/research/20261213T015121Z-c83a2490/historical_log_audit.json
+!artifacts/research/20261213T015121Z-c83a2490/tables/
+artifacts/research/*.tar.gz

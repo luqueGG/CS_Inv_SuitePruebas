@@ -1,0 +1,70 @@
+claim_id,source_section,reviewer_id,claimed_value,observed_value,denominator,status,evidence_path,explanation
+baseline_v0,IV.A Tabla I,B1/B5/B6,"[24,14,14,2,101]","[24,14,14,2,101]",8 suites,confirmed,tables/baseline.csv,
+baseline_control,IV.A Tabla I,B1/B5/B6,"[19,12,12,2,101]","[19,12,12,2,101]",8 suites,confirmed,tables/baseline.csv,
+baseline_D,IV.A Tabla I,B1/B5/B6,"[24,14,12,0,101]","[24,14,12,0,101]",8 suites,confirmed,tables/baseline.csv,
+baseline_DS,IV.A Tabla I,B1/B5/B6,"[24,14,10,0,101]","[24,14,10,0,101]",8 suites,confirmed,tables/baseline.csv,
+baseline_total,IV.A,B1,404,404,32 suites,confirmed,tables/baseline.csv,
+v0_raises_without_assert,IV.A,B3,12,12,24 definitions,confirmed,tables/ar_by_test.csv,
+baseline_v0_per_function,Revisión §7 Tabla I,B5,"[[3,11],[4,17],[3,14],[3,11],[2,8],[3,15],[2,13],[4,12]]","[[3,11],[4,17],[3,14],[3,11],[2,8],[3,15],[2,13],[4,12]]",8 funciones,confirmed,tables/baseline.csv,
+rendered_prompts,III.B,B4,32,32,32,confirmed,provenance.json,
+reviews_with_exact_v0,III.B,B4,24,24,24,confirmed,provenance.json,
+requested_agent,III.C,B4,"[""gpt-6.2-sol"",""low"",180]","[""gpt-6.2-sol"",""low"",180]",32 prompts,partially_verified,provenance.json,La configuración se verifica en el manifiesto; el modelo efectivo y la versión CLI carecen de identificador
+historical_events_and_raw_response_missing,III.C,B4,missing,32,32,different,provenance.json,Se recuperaron eventos y respuestas coincidentes; cero eventos de herramientas observados
+adherence,IV.A,B1/B4,16,16,16,confirmed,tables/ast_adherence.csv,
+modified_files,IV.A,B1,4,4,16,confirmed,tables/ast_adherence.csv,
+affected_tests,IV.A,B1,"[""median"",""safe_divide""]","[""median"",""safe_divide""]",2 tests,confirmed,tables/message_inventory.csv,
+control_matching,IV.A,B6,101,101,101,confirmed,tables/case_mapping.csv,
+historical_insertions,IV.B Tabla II,B8,6,6,16 D/DS,confirmed,tables/message_inventory.csv,
+historical_texts,IV.B Tabla II,B8,4,4,6 insertions,confirmed,tables/message_inventory.csv,
+scenario_count,IV.B,B1/B3,17,17,per condition/mode,partially_verified,tables/failure_scenarios.csv,Diseño nuevo; el panel exacto no está en el suplemento local
+additional_failures,IV.B,B3,"[36,3]","[36,3]",39,partially_verified,tables/failure_runs.csv,"Réplica nueva, modo auto"
+historical_message_text_exact,IV.B Tabla II,B8,"[""Expected safe_divide to return a float"",""Expected the result to equal the expected quotient"",""median should approximately equal the expected value"",""median should return a float""]","[""Expected safe_divide to return a float"",""Expected the result to equal the expected quotient"",""median should approximately equal the expected value"",""median should return a float""]",4 texts,confirmed,tables/message_inventory.csv,
+visibility_v0,IV.B Fig. 2,B3/B8,"[0,0,17]","[0,0,17]",17,confirmed,tables/visibility_summary.csv,"Orden emisión, código, ausente. Réplica con escenarios definidos localmente"
+visibility_D,IV.B Fig. 2,B3/B8,"[2,8,7]","[3,11,3]",17,different,tables/visibility_summary.csv,"Orden emisión, código, ausente. Réplica con escenarios definidos localmente"
+visibility_DS,IV.B Fig. 2,B3/B8,"[10,0,7]","[14,0,3]",17,different,tables/visibility_summary.csv,"Orden emisión, código, ausente. Réplica con escenarios definidos localmente"
+additional_processes,IV.B,B3,124,158,procesos de extensiones,different,summary.json,"Excluye E0, E2 y el control de aislamiento. Paneles y diseño de procesos difieren"
+auto_extra_parameters,IV.B,B3,4,5,17,different,tables/report_pairs.csv,Pares v0 con ambos campos exclusivos de auto.
+deterministic_contrasts,IV.B,B8,"[16,0]","[16,0]",16,confirmed,tables/message_contrasts.csv,Número de variantes y variantes que añaden campo entrada al auto
+wrong_message_controls,IV.B,B8,5,5,5,confirmed,tables/message_contrasts.csv,Los controles son materiales nuevos.
+historical_killed_control,IV.C,B2,"[93,98]","[93,98]",8,confirmed,historical_log_audit.json,Registros de resultado coincidentes en 8/8 funciones
+historical_killed_D,IV.C,B2,"[93,98]","[93,98]",8,confirmed,historical_log_audit.json,Registros de resultado coincidentes en 8/8 funciones
+historical_killed_DS,IV.C,B2,"[93,98]","[93,98]",8,confirmed,historical_log_audit.json,Registros de resultado coincidentes en 8/8 funciones
+historical_v0,III.C,B2,missing,missing,8 functions,confirmed,tables/historical_mutation.csv,
+exact_previous_panel,III.C,B2,100 propuestas con fuentes,,100,not_reproducible,tables/mutation_panel.csv,El suplemento del panel complementario previo no está disponible
+new_killed_v0,IV.C,B2,"[93,98]","[93,98]",98,confirmed,tables/mutation_summary.csv,Panel generado de forma independiente
+new_raw_v0,III.C/IV.C,B2,"[93,100,2]","[93,100,2]",100,confirmed,tables/mutation_summary.csv,
+new_micro_percent_v0,IV.C,B2,94.9,94.9,98,confirmed,tables/mutation_summary.csv,
+new_macro_v0,IV.C,B2,90.77,90.77,8,confirmed,tables/mutation_summary.csv,
+new_full_scores_v0,IV.C Fig. 4,B5,6,6,8,confirmed,tables/mutation_summary.csv,
+new_killed_control,IV.C,B2,"[93,98]","[93,98]",98,confirmed,tables/mutation_summary.csv,Panel generado de forma independiente
+new_raw_control,III.C/IV.C,B2,"[93,100,2]","[93,100,2]",100,confirmed,tables/mutation_summary.csv,
+new_micro_percent_control,IV.C,B2,94.9,94.9,98,confirmed,tables/mutation_summary.csv,
+new_macro_control,IV.C,B2,90.77,90.77,8,confirmed,tables/mutation_summary.csv,
+new_full_scores_control,IV.C Fig. 4,B5,6,6,8,confirmed,tables/mutation_summary.csv,
+new_killed_D,IV.C,B2,"[93,98]","[93,98]",98,confirmed,tables/mutation_summary.csv,Panel generado de forma independiente
+new_raw_D,III.C/IV.C,B2,"[93,100,2]","[93,100,2]",100,confirmed,tables/mutation_summary.csv,
+new_micro_percent_D,IV.C,B2,94.9,94.9,98,confirmed,tables/mutation_summary.csv,
+new_macro_D,IV.C,B2,90.77,90.77,8,confirmed,tables/mutation_summary.csv,
+new_full_scores_D,IV.C Fig. 4,B5,6,6,8,confirmed,tables/mutation_summary.csv,
+new_killed_DS,IV.C,B2,"[93,98]","[93,98]",98,confirmed,tables/mutation_summary.csv,Panel generado de forma independiente
+new_raw_DS,III.C/IV.C,B2,"[93,100,2]","[93,100,2]",100,confirmed,tables/mutation_summary.csv,
+new_micro_percent_DS,IV.C,B2,94.9,94.9,98,confirmed,tables/mutation_summary.csv,
+new_macro_DS,IV.C,B2,90.77,90.77,8,confirmed,tables/mutation_summary.csv,
+new_full_scores_DS,IV.C Fig. 4,B5,6,6,8,confirmed,tables/mutation_summary.csv,
+new_divergences,IV.C,B2,0,0,294,confirmed,tables/mutation_transitions.csv,
+safe_divide_primary,IV.C Fig. 4,B7,"[2,6]","[2,6]",6,confirmed,tables/mutation_summary.csv,
+slugify_primary,IV.C Fig. 4,B7,"[13,14]","[13,14]",14,confirmed,tables/mutation_summary.csv,
+safe_divide_extension,IV.C Tabla III,B7,"[[2,6],[3,6],[6,6]]","[[2,6],[3,6],[6,6]]",3,confirmed,tables/survivor_extension_summary.csv,
+safe_divide_coverage,IV.C,B7,"[[3,3,2,2],[3,3,2,2],[3,3,2,2]]","[[3,3,2,2],[3,3,2,2],[3,3,2,2]]",3,confirmed,tables/coverage.csv,
+surviving_programs,IV.C,B7,5,5,unique mutant IDs,confirmed,tables/survivors.csv,
+safe_divide_guard_and_raise,IV.C,B7,"[1,3]","[1,3]",safe_divide survivors,confirmed,tables/survivors.csv,
+slugify_finite_panel,IV.C,B7,"[19608,0]","[11111,0]",11111,different,tables/slugify_differential.csv,Alfabeto y longitudes propios.
+static_dynamic_design,IV.D,B3,"[12,13]","[12,13]",13,confirmed,tables/detector_cases.csv,Panel sintético independiente
+static_dynamic_disagreements,IV.D,B3,"[3,4]","[4,5]",13,different,tables/detector_disagreements.csv,Panel sintético independiente
+boltons_counts,IV.D,B5,"[58,38,4,6]","[41,61,4,6]","casos, candidatos, baselines, fallos",different,tables/external_summary.csv,Commit elegido para extensión nueva.
+external_static_counts,IV.D,B5,23,120,5,different,tables/external_candidates.csv,Muestra de commits nuevos.
+external_original_flow,IV.D,B5,"[22,1]",,23,not_reproducible,tables/external_candidates.csv,La muestra previa y su análisis de flujo faltan
+fastapi_runtime,IV.D,B5,muestra histórica sin ejecución,"{""passed"":104}",104,not_applicable,tables/external_runtime_summary.csv,Ejecución adicional sobre una muestra nueva; se conserva el estado de la muestra histórica.
+cookiecutter_runtime,IV.D,B5,muestra histórica sin ejecución,"{""passed"":44}",44,not_applicable,tables/external_runtime_summary.csv,Ejecución adicional sobre una muestra nueva; se conserva el estado de la muestra histórica.
+recorded_tool_versions,III.C,B2/B3,"[""3.12.12"",""8.4.2"",""3.3.1""]","[""3.12.12"",""8.4.2"",""3.3.1""]",3 herramientas,confirmed,manifest.json,
+human_understanding,V,B1/B3/B8,sin medición,,,not_applicable,METRICS.md,Fuera del alcance de la campaña técnica
